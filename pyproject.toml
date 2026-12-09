@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ct-typosquat-monitor"
+version = "0.1.0"
+description = "Flag lookalike/typosquat domains in newly issued TLS certificates via Certificate Transparency."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "detectivesudo" }]
+requires-python = ">=3.10"
+keywords = ["certificate-transparency", "typosquatting", "phishing", "threat-intelligence", "osint"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+dependencies = ["requests>=2.31", "PyYAML>=6.0", "cryptography>=42.0", "tldextract>=5.1"]
+
+[project.optional-dependencies]
+certstream = ["websockets>=13.0"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+ct-monitor = "ct_monitor.cli:main"
+
+[tool.setuptools]
+packages = ["ct_monitor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

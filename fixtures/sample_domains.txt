@@ -1,0 +1,24 @@
+# Mix of legitimate and lookalike names for offline demos (`ct-monitor replay`).
+# Illustrative test data only: the monitor never visits or resolves these names.
+paypal.com
+www.paypal.com
+paypalobjects.com
+paypa1.com
+xn--pypal-4ve.com
+paypal.co
+paypal-login-secure.com
+paypal.com.verify-account.xyz
+pyapal.com
+paypall.com
+microsoft.com
+login.microsoftonline.com
+rnicrosoft.com
+micros0ft-support.net
+office365-signin.top
+microsfot.com
+coinbase.com
+coinbase-wallet-recovery.com
+xn--coinbse-6fg.com
+coinbase.app
+example.org
+github.com

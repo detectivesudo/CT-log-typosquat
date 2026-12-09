@@ -1,0 +1,42 @@
+# Recorded with: bash demo/demo.sh  (Python 3.13.18, 2026-11-29)
+# Offline: nothing was fetched, visited or resolved. Domains are defanged in text output;
+# the JSON 'domain' field stays raw for tooling.
+
+$ python -m ct_monitor -c config.example.yaml check paypal.com.verify-account.example.com microsoft-login.example.net www.example.org
+[ 85] PayPal       subdomain_spoof  paypal[.]com[.]verify-account[.]example[.]com 'paypal.com' used as a subdomain [suspicious words: verify, account]
+[ 70] Microsoft    subdomain_spoof  microsoft-login[.]example[.]net          'microsoft' in subdomain [suspicious words: login]
+2 match(es) in 3 domain(s)
+
+$ python -m ct_monitor -c config.example.yaml replay fixtures/sample_domains.txt
+[ 95] PayPal       homoglyph        paypa1[.]com                             ASCII lookalike; skeleton 'paypal' == 'paypal'
+[ 95] PayPal       homoglyph        xn--pypal-4ve[.]com                      IDN/punycode; skeleton 'paypal' == 'paypal'
+[ 85] PayPal       tld_swap         paypal[.]co                              .co instead of .com
+[ 80] PayPal       combosquat       paypal-login-secure[.]com                'paypal' inside registered domain [suspicious words: login, secure]
+[ 85] PayPal       subdomain_spoof  paypal[.]com[.]verify-account[.]xyz      'paypal.com' used as a subdomain [suspicious words: verify, account]
+[ 80] PayPal       typo             pyapal[.]com                             transposition
+[ 80] PayPal       typo             paypall[.]com                            repetition
+[ 95] Microsoft    homoglyph        rnicrosoft[.]com                         ASCII lookalike; skeleton 'microsoft' == 'microsoft'
+[ 95] Microsoft    combosquat       micros0ft-support[.]net                  lookalike of 'microsoft' inside registered domain [suspicious words: support]
+[ 80] Microsoft    combosquat       office365-signin[.]top                   'office365' inside registered domain [suspicious words: signin]
+[ 80] Microsoft    typo             microsfot[.]com                          transposition
+[ 80] Coinbase     combosquat       coinbase-wallet-recovery[.]com           'coinbase' inside registered domain [suspicious words: wallet, recovery]
+[ 95] Coinbase     homoglyph        xn--coinbse-6fg[.]com                    IDN/punycode; skeleton 'coinbase' == 'coinbase'
+[ 85] Coinbase     tld_swap         coinbase[.]app                           .app instead of .com
+14 match(es) in 22 domain(s)
+
+$ python -m ct_monitor -c config.example.yaml replay --json fixtures/sample_domains.txt
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "paypa1.com", "domain_defanged": "paypa1[.]com", "domain_unicode": "paypa1.com", "brand": "PayPal", "technique": "homoglyph", "detail": "ASCII lookalike; skeleton 'paypal' == 'paypal'", "score": 95, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "xn--pypal-4ve.com", "domain_defanged": "xn--pypal-4ve[.]com", "domain_unicode": "pаypal.com", "brand": "PayPal", "technique": "homoglyph", "detail": "IDN/punycode; skeleton 'paypal' == 'paypal'", "score": 95, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "paypal.co", "domain_defanged": "paypal[.]co", "domain_unicode": "paypal.co", "brand": "PayPal", "technique": "tld_swap", "detail": ".co instead of .com", "score": 85, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "paypal-login-secure.com", "domain_defanged": "paypal-login-secure[.]com", "domain_unicode": "paypal-login-secure.com", "brand": "PayPal", "technique": "combosquat", "detail": "'paypal' inside registered domain", "score": 80, "reasons": ["suspicious words: login, secure"], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "paypal.com.verify-account.xyz", "domain_defanged": "paypal[.]com[.]verify-account[.]xyz", "domain_unicode": "paypal.com.verify-account.xyz", "brand": "PayPal", "technique": "subdomain_spoof", "detail": "'paypal.com' used as a subdomain", "score": 85, "reasons": ["suspicious words: verify, account"], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "pyapal.com", "domain_defanged": "pyapal[.]com", "domain_unicode": "pyapal.com", "brand": "PayPal", "technique": "typo", "detail": "transposition", "score": 80, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "paypall.com", "domain_defanged": "paypall[.]com", "domain_unicode": "paypall.com", "brand": "PayPal", "technique": "typo", "detail": "repetition", "score": 80, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "rnicrosoft.com", "domain_defanged": "rnicrosoft[.]com", "domain_unicode": "rnicrosoft.com", "brand": "Microsoft", "technique": "homoglyph", "detail": "ASCII lookalike; skeleton 'microsoft' == 'microsoft'", "score": 95, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "micros0ft-support.net", "domain_defanged": "micros0ft-support[.]net", "domain_unicode": "micros0ft-support.net", "brand": "Microsoft", "technique": "combosquat", "detail": "lookalike of 'microsoft' inside registered domain", "score": 95, "reasons": ["suspicious words: support"], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "office365-signin.top", "domain_defanged": "office365-signin[.]top", "domain_unicode": "office365-signin.top", "brand": "Microsoft", "technique": "combosquat", "detail": "'office365' inside registered domain", "score": 80, "reasons": ["suspicious words: signin"], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "microsfot.com", "domain_defanged": "microsfot[.]com", "domain_unicode": "microsfot.com", "brand": "Microsoft", "technique": "typo", "detail": "transposition", "score": 80, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "coinbase-wallet-recovery.com", "domain_defanged": "coinbase-wallet-recovery[.]com", "domain_unicode": "coinbase-wallet-recovery.com", "brand": "Coinbase", "technique": "combosquat", "detail": "'coinbase' inside registered domain", "score": 80, "reasons": ["suspicious words: wallet, recovery"], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "xn--coinbse-6fg.com", "domain_defanged": "xn--coinbse-6fg[.]com", "domain_unicode": "coinbаse.com", "brand": "Coinbase", "technique": "homoglyph", "detail": "IDN/punycode; skeleton 'coinbase' == 'coinbase'", "score": 95, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+{"detected_at": "2026-11-29T17:21:39+00:00", "domain": "coinbase.app", "domain_defanged": "coinbase[.]app", "domain_unicode": "coinbase.app", "brand": "Coinbase", "technique": "tld_swap", "detail": ".app instead of .com", "score": 85, "reasons": [], "issuer": "", "not_before": "", "cert_sha256": "", "source": "replay", "log_index": null}
+14 match(es) in 22 domain(s)

@@ -1,0 +1,29 @@
+# Local config and secrets
+config.yaml
+.env
+*.env
+env
+
+# Runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

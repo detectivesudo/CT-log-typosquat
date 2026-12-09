@@ -1,0 +1,34 @@
+[Unit]
+Description=CT-log typosquat monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ctmon
+Group=ctmon
+WorkingDirectory=/opt/ct-typosquat-monitor
+EnvironmentFile=-/etc/ct-monitor/env
+ExecStart=/opt/ct-typosquat-monitor/.venv/bin/python -m ct_monitor -c /etc/ct-monitor/config.yaml run
+Restart=on-failure
+RestartSec=30
+
+# Hardening: the service only needs outbound HTTPS and its own data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/ct-monitor
+StateDirectory=ct-monitor
+
+[Install]
+WantedBy=multi-user.target

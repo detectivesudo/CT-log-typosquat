@@ -1,0 +1,3 @@
+# Only needed for source.type: certstream
+-r requirements.txt
+websockets==17.4

@@ -1,0 +1,63 @@
+# Copy to config.yaml and edit. Secrets (webhook URL) come from the environment, never from this file.
+
+watchlist:
+  - name: PayPal
+    domains: [paypal.com]
+    keywords: [paypal]
+    allow: [paypal.me, paypalobjects.com, paypal-community.com]
+  - name: Microsoft
+    domains: [microsoft.com]
+    keywords: [microsoft, office365, outlook]
+    allow: [microsoftonline.com, microsoft-int.com, live.com, office.com, outlook.com, azure.com,
+            windows.net, azureedge.net, azurewebsites.net, sharepoint.com, msft.net]
+    trusted_issuers: [Microsoft Corporation]   # skip certs issued by the brand's own CA
+  - name: Coinbase
+    domains: [coinbase.com]
+    keywords: [coinbase]
+    allow: [cbhq.net, coinbase.org]
+
+matching:
+  min_score: 60            # 0-100; raise to cut noise
+  max_edit_distance: 2     # only applied to brand labels of 8+ chars; shorter ones allow 1
+  min_keyword_length: 4    # shorter keywords are too noisy for substring matching
+  min_typo_length: 5       # skip typo checks for very short brand labels
+  ignore_patterns: []      # regexes, e.g. ['\.internal\.example$']
+
+source:
+  type: ctlog              # ctlog | crtsh | certstream
+  ctlog:
+    logs:
+      # CT logs are sharded by certificate expiry date. Certs issued now mostly expire next
+      # half-year, so follow the current shard and update this list every ~6 months.
+      - https://ct.googleapis.com/logs/us1/argon2027h1/
+    batch_size: 256        # entries per get-entries request window
+    poll_interval: 10      # seconds to wait once caught up
+    start: tail            # 'tail' or a log index to start from on first run
+    max_lag: 100000        # if further behind than this, skip ahead to the tail
+  crtsh:
+    poll_interval: 3600    # crt.sh is a free community service; poll hourly or slower
+    baseline_first_poll: true
+  certstream:
+    url: wss://certstream.calidog.io/
+
+http:
+  user_agent: ct-typosquat-monitor/0.1 (portfolio project)
+  timeout: 30
+  min_request_interval: 1.0
+  max_retries: 5
+
+store:
+  path: data/ct_monitor.db
+
+alerts:
+  stdout: true
+  jsonl: data/alerts.jsonl
+  webhook:
+    enabled: false
+    kind: discord            # discord | slack
+    url_env: CT_MONITOR_WEBHOOK_URL
+    min_score: 80
+    min_interval: 2
+
+logging:
+  level: INFO
