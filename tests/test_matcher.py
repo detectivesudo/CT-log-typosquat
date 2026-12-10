@@ -44,6 +44,20 @@ def test_lookalikes_are_flagged(matcher, domain, technique):
     assert technique in techniques(matcher, domain)
 
 
+def test_idn_one_edit_lookalike_scores_as_homoglyph(matcher):
+    # 'pa' + Cyrillic 'а' + 'ypal': the punycode label is far from 'paypal' in ASCII,
+    # so this used to fall through to a 70-point combosquat.
+    hits = matcher.match("xn--paypal-4nf.com")
+    best = max(hits, key=lambda m: m.score)
+    assert best.technique == "homoglyph" and best.score == 85
+    assert "IDN/punycode" in best.detail
+
+
+def test_multi_hyphen_brand_is_still_one_edit():
+    m = Matcher([Brand("Coinbase", ["coinbase.com"])])
+    assert [x.technique for x in m.match("c-o-i-n-base.com")] == ["typo"]
+
+
 def test_brand_domain_in_subdomain_scores_higher_than_keyword():
     m = Matcher([Brand("PayPal", ["paypal.com"])])
     spoof = m.match("paypal.com.example-cdn.net")[0]
