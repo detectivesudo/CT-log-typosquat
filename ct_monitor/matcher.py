@@ -20,6 +20,7 @@ _VALID_HOST = re.compile(r"^[a-z0-9\-._*]+$")
 SCORES = {
     "homoglyph": 95,
     "homoglyph_combosquat": 85,
+    "idn_typo": 85,
     "tld_swap": 85,
     "typo_1": 80,
     "typo_2": 65,
@@ -56,6 +57,17 @@ def damerau_levenshtein(a: str, b: str) -> int:
                 cur[j] = min(cur[j], prev2[j - 2] + 1)
         prev2, prev = prev, cur
     return prev[-1]
+
+
+def _bounded_distance(label: str, target: str, limit: int) -> int:
+    """Edit distance, or ``limit + 1`` without computing it when lengths already rule it out."""
+    if label == target:
+        return 0
+    if label.replace("-", "") == target:
+        return 1  # hyphenation counts as one edit however many hyphens were added
+    if abs(len(label) - len(target)) > limit:
+        return limit + 1
+    return damerau_levenshtein(label, target)
 
 
 def classify_typo(candidate: str, target: str) -> str:
@@ -147,6 +159,9 @@ class Brand:
         self.suffixes = {split_domain(d)[2] for d in self.domains}
         self.allowed = set(self.domains) | {a.lower().lstrip("*.") for a in self.allow}
         self.keywords = sorted({k.lower() for k in self.keywords} | self.labels)
+        # Skeletons are fixed per brand, so fold them once instead of per domain.
+        self.label_skeletons = {t: skeleton(t) for t in self.labels}
+        self.keyword_skeletons = {k: skeleton(k) for k in self.keywords}
 
     def is_allowed(self, domain: str) -> bool:
         return any(domain == a or domain.endswith("." + a) for a in self.allowed)
@@ -186,11 +201,13 @@ class Matcher:
         label_u = to_unicode(label)
         sub_u = to_unicode(sub)
         is_idn = "xn--" in domain
+        label_sk = skeleton(label_u)
+        sub_sk = skeleton(sub_u) if sub else ""
         found: list[Match] = []
         for brand in self.brands:
             if brand.is_allowed(domain):
                 continue
-            m = self._best_for_brand(brand, domain, sub, sub_u, label, label_u, suffix, is_idn)
+            m = self._best_for_brand(brand, domain, sub, sub_sk, label, label_u, label_sk, suffix, is_idn)
             if m is None:
                 continue
             hits = [w for w in self.s.suspicious_words if w in domain]
@@ -202,17 +219,15 @@ class Matcher:
         return found
 
     def _best_for_brand(
-        self, brand: Brand, domain: str, sub: str, sub_u: str,
-        label: str, label_u: str, suffix: str, is_idn: bool,
+        self, brand: Brand, domain: str, sub: str, sub_sk: str,
+        label: str, label_u: str, label_sk: str, suffix: str, is_idn: bool,
     ) -> Match | None:
         cands: list[Match] = []
-        label_sk = skeleton(label_u)
 
         def add(technique: str, score_key: str, detail: str) -> None:
             cands.append(Match(domain, brand.name, technique, SCORES[score_key], detail))
 
-        for target in brand.labels:
-            target_sk = skeleton(target)
+        for target, target_sk in brand.label_skeletons.items():
             if label == target and suffix not in brand.suffixes:
                 add("tld_swap", "tld_swap", f".{suffix} instead of {'/'.join(sorted('.' + s for s in brand.suffixes))}")
             elif label_sk == target_sk and label_u != target:
@@ -220,21 +235,23 @@ class Matcher:
                 add("homoglyph", "homoglyph", f"{kind}; skeleton '{label_sk}' == '{target_sk}'")
             elif len(target) >= self.s.min_typo_length:
                 limit = 1 if len(target) < 8 else self.s.max_edit_distance
-                dist = damerau_levenshtein(label, target)
-                if dist == 0 or label.replace("-", "") == target:
-                    dist = 1 if label != target else 0
+                dist = _bounded_distance(label, target, limit)
                 if 0 < dist <= limit:
                     add("typo", f"typo_{min(dist, 2)}", classify_typo(label, target))
+                elif is_idn and 0 < _bounded_distance(label_sk, target_sk, limit) <= limit:
+                    # e.g. 'pa' + Cyrillic 'а' + 'ypal': the punycode form is far from the
+                    # brand, but its skeleton is one edit away.
+                    add("homoglyph", "idn_typo",
+                        f"IDN/punycode + {classify_typo(label_sk, target_sk)}; skeleton '{label_sk}'")
 
-        for kw in brand.keywords:
+        for kw, kw_sk in brand.keyword_skeletons.items():
             if len(kw) < self.s.min_keyword_length:
                 continue
-            kw_sk = skeleton(kw)
             if kw in label and label != kw:
                 add("combosquat", "keyword_in_domain", f"'{kw}' inside registered domain")
             elif kw_sk in label_sk and kw not in label:
                 add("combosquat", "homoglyph_combosquat", f"lookalike of '{kw}' inside registered domain")
-            elif kw in sub or kw_sk in skeleton(sub_u):
+            elif kw in sub or (sub and kw_sk in sub_sk):
                 brand_fqdn = next((d for d in brand.domains if d in sub), None)
                 if brand_fqdn:
                     add("subdomain_spoof", "brand_domain_in_subdomain", f"'{brand_fqdn}' used as a subdomain")

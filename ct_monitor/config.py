@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import MISSING, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from ct_monitor.matcher import Brand, MatcherSettings
+
 
 class ConfigError(ValueError):
     pass
@@ -55,11 +57,33 @@ def _sub(data: dict[str, Any], key: str) -> dict[str, Any]:
     return value
 
 
+def _check_type(section: str, key: str, value: Any, default: Any) -> None:
+    """Reject values whose type doesn't match the field's default (bool, int, float, str, list)."""
+    if isinstance(default, bool):
+        ok = isinstance(value, bool)
+    elif isinstance(default, (int, float)):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if ok and isinstance(default, int) and not isinstance(default, bool):
+            ok = isinstance(value, int)
+    elif isinstance(default, (str, list)):
+        ok = isinstance(value, type(default))
+    else:
+        return
+    if not ok:
+        raise ConfigError(f"'{section}.{key}' must be {type(default).__name__}, got {value!r}")
+
+
 def _build(cls: type, data: dict[str, Any], section: str) -> Any:
-    known = cls.__dataclass_fields__.keys()
-    unknown = set(data) - set(known)
+    fields = cls.__dataclass_fields__
+    unknown = set(data) - set(fields)
     if unknown:
         raise ConfigError(f"unknown keys in '{section}': {', '.join(sorted(unknown))}")
+    defaults = cls() if all(f.default is not MISSING or f.default_factory is not MISSING
+                            for f in fields.values()) else None
+    if defaults is not None:
+        for key, value in data.items():
+            if value is not None:
+                _check_type(section, key, value, getattr(defaults, key))
     return cls(**data)
 
 
@@ -71,8 +95,15 @@ def load_config(path: str | Path) -> Config:
     watchlist = raw.get("watchlist") or []
     if not watchlist:
         raise ConfigError("'watchlist' needs at least one brand")
+    if not isinstance(watchlist, list):
+        raise ConfigError("'watchlist' must be a list of brands")
     brands = []
     for item in watchlist:
+        if not isinstance(item, dict):
+            raise ConfigError(f"watchlist entry {item!r} must be a mapping with 'name' and 'domains'")
+        for key in ("domains", "keywords", "allow", "trusted_issuers"):
+            if item.get(key) is not None and not isinstance(item[key], list):
+                raise ConfigError(f"brand {item.get('name', '?')!r}: '{key}' must be a list")
         if not item.get("domains"):
             raise ConfigError(f"brand {item.get('name', '?')!r} needs at least one domain")
         brands.append(Brand(
@@ -94,9 +125,16 @@ def load_config(path: str | Path) -> Config:
         raise ConfigError("alerts.webhook.kind must be discord or slack")
     alerts = _build(AlertSettings, {**alerts_raw, "webhook": webhook}, "alerts")
 
+    matching = _build(MatcherSettings, _sub(raw, "matching"), "matching")
+    for pattern in matching.ignore_patterns:
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ConfigError(f"matching.ignore_patterns: bad regex {pattern!r} ({exc})") from None
+
     return Config(
         brands=brands,
-        matching=_build(MatcherSettings, _sub(raw, "matching"), "matching"),
+        matching=matching,
         source_type=source_type,
         source=_sub(src, source_type),
         http=_build(HttpSettings, _sub(raw, "http"), "http"),
