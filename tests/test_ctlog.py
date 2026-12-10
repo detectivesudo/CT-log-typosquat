@@ -60,3 +60,49 @@ def test_parse_precert_entry_uses_extra_data():
 def test_malformed_entry_is_skipped():
     item = {"leaf_input": base64.b64encode(b"\x00\x00garbage").decode(), "extra_data": ""}
     assert record_from_entry(item, "https://log.example/", 0) is None
+
+
+class FakeLogClient:
+    """Serves get-sth / get-entries for fake logs; a log mapped to None raises HTTP errors."""
+
+    def __init__(self, logs, page=32):
+        self.logs, self.page, self.calls = logs, page, []
+
+    def get_json(self, url, params=None):
+        import requests
+        base, _, endpoint = url.partition("ct/v1/")
+        self.calls.append((base, endpoint))
+        entries = self.logs[base]
+        if entries is None:
+            raise requests.HTTPError("404 Client Error")
+        if endpoint == "get-sth":
+            return {"tree_size": len(entries)}
+        start, end = params["start"], min(params["end"], params["start"] + self.page - 1)
+        return {"entries": entries[start:end + 1]}
+
+
+def _entry(name):
+    leaf = _header(0) + _u24(_cert_der([name])) + b"\x00\x00"
+    return {"leaf_input": base64.b64encode(leaf).decode(), "extra_data": base64.b64encode(_u24(b"")).decode()}
+
+
+def test_tail_reuses_tree_head_and_skips_broken_log():
+    import threading
+    from ct_monitor.ctlog import CTLogSource
+    from ct_monitor.store import Store
+
+    good, bad = "https://good.example/", "https://bad.example/"
+    entries = [_entry(f"host{i}.example.com") for i in range(100)]
+    client = FakeLogClient({good: entries, bad: None}, page=10)
+    stop = threading.Event()
+    src = CTLogSource(client, Store(":memory:"), stop, logs=[bad, good],
+                      batch_size=40, start="0", poll_interval=0)
+    seen = []
+    for rec in src:
+        seen.append(rec.log_index)
+        if len(seen) == 100:
+            stop.set()
+    assert seen == list(range(100))
+    sth_calls = [c for c in client.calls if c == (good, "get-sth")]
+    # 100 entries in 40-entry windows = 3 windows, but one tree head covers all of them
+    assert len(sth_calls) == 1

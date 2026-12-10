@@ -7,9 +7,10 @@ import hashlib
 import logging
 import struct
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from datetime import datetime, timezone
 
+import requests
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
@@ -114,28 +115,42 @@ class CTLogSource:
             cursor = max(0, tree_size - self.batch_size)
         return cursor
 
+    def _tail_once(self, url: str, sizes: dict[str, int]) -> Generator[CertRecord, None, bool]:
+        """Read one batch window from ``url``; return True if the log still has a backlog."""
+        saved = self.store.get_state(f"ctlog:{url}")
+        tree_size = sizes.get(url)
+        # Only ask for a new tree head once the cached one is used up: while catching up,
+        # that saves one request in every ~9 for get-entries.
+        if tree_size is None or saved is None or int(saved) >= tree_size:
+            tree_size = int(self.client.get_json(url + "ct/v1/get-sth")["tree_size"])
+            sizes[url] = tree_size
+        cursor = self._cursor(url, tree_size)
+        end = min(cursor + self.batch_size, tree_size) - 1
+        while cursor <= end and not self.stop.is_set():
+            data = self.client.get_json(url + "ct/v1/get-entries", {"start": cursor, "end": end})
+            entries = data.get("entries", [])
+            if not entries:
+                break
+            for offset, item in enumerate(entries):
+                rec = record_from_entry(item, url, cursor + offset)
+                if rec:
+                    yield rec
+            cursor += len(entries)
+            self.store.set_state(f"ctlog:{url}", str(cursor))
+        return tree_size - cursor > 0
+
     def __iter__(self) -> Iterator[CertRecord]:
+        sizes: dict[str, int] = {}
         while not self.stop.is_set():
             caught_up = True
             for url in self.logs:
-                sth = self.client.get_json(url + "ct/v1/get-sth")
-                tree_size = int(sth["tree_size"])
-                cursor = self._cursor(url, tree_size)
-                end = min(cursor + self.batch_size, tree_size) - 1
-                while cursor <= end and not self.stop.is_set():
-                    data = self.client.get_json(url + "ct/v1/get-entries",
-                                                {"start": cursor, "end": end})
-                    entries = data.get("entries", [])
-                    if not entries:
-                        break
-                    for offset, item in enumerate(entries):
-                        rec = record_from_entry(item, url, cursor + offset)
-                        if rec:
-                            yield rec
-                    cursor += len(entries)
-                    self.store.set_state(f"ctlog:{url}", str(cursor))
-                if tree_size - cursor > 0:
-                    caught_up = False
+                try:
+                    if (yield from self._tail_once(url, sizes)):
+                        caught_up = False
+                except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+                    # One retired or misbehaving log shouldn't stop the others.
+                    log.warning("%s failed (%s: %s); retrying next round", url, exc.__class__.__name__, exc)
+                    sizes.pop(url, None)
             if caught_up:
                 if not self._idle:
                     log.info("caught up with %d log(s); waiting for new entries", len(self.logs))
