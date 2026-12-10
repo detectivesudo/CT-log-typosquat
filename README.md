@@ -101,6 +101,7 @@ CT source ──► names from SAN/CN ──► matcher ──► SQLite de-dup 
 | `homoglyph` | `paypa1[.]com`, `rnicrosoft[.]com`, `xn--pypal-4ve[.]com` (Cyrillic а) | 95 |
 | `tld_swap` | `paypal[.]co`, `coinbase[.]app` | 85 |
 | `combosquat` (lookalike keyword) | `micros0ft-support[.]net` | 85 |
+| `homoglyph` (IDN + 1 edit) | `xn--paypal-4nf[.]com` (`pa` + Cyrillic а + `ypal`) | 85 |
 | `typo` (1 edit) | omission, repetition, transposition, keyboard slip, bitsquat, vowel swap, hyphenation | 80 |
 | `subdomain_spoof` (full brand domain) | `paypal[.]com[.]verify-account[.]xyz` | 75 |
 | `combosquat` (keyword) | `paypal-login-secure[.]com` | 70 |
@@ -108,12 +109,17 @@ CT source ──► names from SAN/CN ──► matcher ──► SQLite de-dup 
 | `subdomain_spoof` (keyword) | `paypal[.]secure-billing[.]info` | 60 |
 
 - **Suspicious words** such as `login`, `verify`, `wallet` or `support` anywhere in the name add 10 points.
+- **IDN typos** are caught too: a punycode label whose skeleton is one edit from the brand (an extra or swapped Unicode lookalike) scores as a homoglyph, not a weak combosquat.
 - **Homoglyphs** are folded to an ASCII "skeleton" before comparing (Cyrillic, Greek and Latin lookalikes, `0/o`, `1/l`, `rn/m`, `vv/w`), in the spirit of Unicode TR39.
 - **Registered domains** are split with the Public Suffix List (bundled `tldextract` snapshot, no network call), so `paypal[.]co[.]uk` is a TLD swap, not a subdomain.
 
 ### False-positive controls
 
 A per-brand `allow` list of the brand's own domains, `trusted_issuers` to skip certs from the brand's own CA, global `ignore_patterns`, `min_score`, and minimum lengths so short keywords like `ups` don't match `groups`.
+
+### Performance
+
+The matcher scores about 25,000 names per second per core against the three-brand example watchlist (50,000 random names, Python 3.13). Brand skeletons are computed once, and edit distance is skipped when the lengths alone rule a match out. Cost grows roughly linearly with the number of brands.
 
 ## Configuration
 
@@ -176,7 +182,7 @@ sudo systemctl enable --now ct-monitor
 journalctl -u ct-monitor -f
 ```
 
-The unit runs as `ctmon`, gets a private `/var/lib/ct-monitor` via `StateDirectory=`, and is sandboxed (`ProtectSystem=strict`, `ProtectHome`, `NoNewPrivileges`, no capabilities, IPv4/IPv6 sockets only). `systemd-analyze security ct-monitor` shows the resulting exposure score.
+The unit runs as `ctmon`, gets a private `/var/lib/ct-monitor` via `StateDirectory=`, and is sandboxed (`ProtectSystem=strict`, `ProtectHome`, `NoNewPrivileges`, `PrivateUsers`, a `@system-service` syscall filter, no capabilities, IPv4/IPv6 sockets only). `systemd-analyze security ct-monitor` rates it 1.1 out of 10 (lower is better).
 
 ## Tests
 

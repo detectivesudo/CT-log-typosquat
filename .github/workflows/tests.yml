@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       # This repo uses SHA-256 object IDs, which actions/checkout can't fetch,
       # so check out with plain git. Public repo: no token needed.
